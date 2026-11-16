@@ -25,7 +25,7 @@ The voices run **locally, without internet**, and plug into Home Assistant as a 
    Or by hand: **Settings > Add-ons > Add-on store**, ⋮ menu > **Repositories**, and add `https://github.com/LuisAlbertoFP/ha-nos-tts`.
 2. Install **Nós TTS** and start it. The first build takes a while, because it downloads and installs PyTorch.
 3. Open **Voces Nós** in the sidebar and install the voices from there (they are downloaded from Hugging Face). Celtia needs a read token from your Hugging Face account, after accepting its conditions.
-4. Go to **Settings > Devices & services > Add integration > Wyoming Protocol**, with the add-on's host name and port `10200`.
+4. Home Assistant discovers it by itself: in **Settings > Devices & services**, under **Discovered**, press **Add** on **Wyoming Protocol (Nós TTS)**. If it does not show up, add the **Wyoming Protocol** integration by hand with the add-on's host name and port `10200`.
 
 More details in [the documentation](nos_tts/DOCS.md).
 
@@ -59,7 +59,7 @@ As voces execútanse **en local, sen internet**, e intégranse en Home Assistant
    Ou a man: **Axustes > Complementos > Tenda de complementos**, menú ⋮ > **Repositorios**, e engade `https://github.com/LuisAlbertoFP/ha-nos-tts`.
 2. Instala **Nós TTS** e arríncao. A primeira construción tarda bastante, porque descarga e instala PyTorch.
 3. Abre **Voces Nós** na barra lateral e instala as voces desde alí (descárganse de Hugging Face). Celtia precisa un token de lectura da túa conta de Hugging Face, despois de aceptar as súas condicións.
-4. Vai a **Axustes > Dispositivos e servizos > Engadir integración > Wyoming Protocol**, co host do complemento e o porto `10200`.
+4. Home Assistant detéctao só: en **Axustes > Dispositivos e servizos**, no apartado **Descubertos**, preme **Engadir** en **Wyoming Protocol (Nós TTS)**. Se non aparece, engade a integración **Wyoming Protocol** a man co host do complemento e o porto `10200`.
 
 Máis detalles na [documentación](nos_tts/DOCS.md#galego).
 
@@ -94,7 +94,7 @@ Las voces se ejecutan **en local, sin internet**, y se integran en Home Assistan
    O a mano: **Ajustes > Complementos > Tienda de complementos**, menú ⋮ > **Repositorios**, y añade `https://github.com/LuisAlbertoFP/ha-nos-tts`.
 2. Instala **Nós TTS** y arráncalo. La primera construcción tarda bastante, porque descarga e instala PyTorch.
 3. Abre **Voces Nós** en la barra lateral e instala las voces desde allí (se descargan de Hugging Face). Celtia necesita un token de lectura de tu cuenta de Hugging Face, después de aceptar sus condiciones.
-4. Ve a **Ajustes > Dispositivos y servicios > Añadir integración > Wyoming Protocol**, con el host del complemento y el puerto `10200`.
+4. Home Assistant lo detecta solo: en **Ajustes > Dispositivos y servicios**, en el apartado **Descubiertos**, pulsa **Añadir** en **Wyoming Protocol (Nós TTS)**. Si no aparece, añade la integración **Wyoming Protocol** a mano con el host del complemento y el puerto `10200`.
 
 Más detalles en [la documentación](nos_tts/DOCS.md#castellano).
 

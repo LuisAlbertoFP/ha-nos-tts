@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import shutil
+import socket
 import time
 import wave
 
@@ -28,7 +29,7 @@ from wyoming.info import Attribution, Describe, Info, TtsProgram, TtsVoice
 from wyoming.server import AsyncEventHandler, AsyncServer
 from wyoming.tts import Synthesize
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 _LOG = logging.getLogger("nos_tts")
 SIN_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 # Idiomas que se declaran a Home Assistant: los de cada voz (`idioma` en su voz.json; "gl" si no
@@ -812,6 +813,37 @@ async def descargar(estado: Estado, tarea: dict, repo: str, nombre: str, token, 
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+async def api_supervisor(metodo: str, ruta: str, datos=None):
+    """Llama a la API del Supervisor. Devuelve `data` del JSON o None."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return None
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=15)) as s:
+            async with s.request(metodo, "http://supervisor" + ruta, json=datos,
+                                 headers={"Authorization": f"Bearer {token}"}) as r:
+                j = await r.json(content_type=None)
+                if r.status != 200 or (j or {}).get("result") != "ok":
+                    _LOG.warning("Supervisor %s %s: HTTP %s %s", metodo, ruta, r.status, (j or {}).get("message"))
+                    return None
+                return j.get("data") or {}
+    except Exception as e:
+        _LOG.warning("Supervisor %s %s: %s", metodo, ruta, e)
+        return None
+
+
+async def anunciar_wyoming(puerto: int):
+    """Se anuncia al Supervisor como servidor Wyoming (`discovery: wyoming` en config.yaml), como
+    hace Piper. Home Assistant lo ofrece entonces en Ajustes > Dispositivos y servicios >
+    Descubiertos, sin escribir host ni puerto. Si ya está configurado, HA no lo duplica."""
+    await asyncio.sleep(5)  # que el servidor Wyoming ya esté escuchando
+    info = await api_supervisor("GET", "/addons/self/info") or {}
+    host = info.get("hostname") or socket.gethostname()
+    uri = f"tcp://{host}:{puerto}"
+    if await api_supervisor("POST", "/discovery", {"service": "wyoming", "config": {"uri": uri}}) is not None:
+        _LOG.info("Anunciado a Home Assistant como servidor Wyoming: %s", uri)
+
+
 async def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--models", default="/share/nos_tts")
@@ -829,6 +861,7 @@ async def main() -> None:
         _LOG.warning("No hay voces: instálalas desde la página del complemento")
 
     tarea_idioma = asyncio.create_task(vigilar_idioma_ha(estado))  # noqa: F841 (referencia viva)
+    tarea_anuncio = asyncio.create_task(anunciar_wyoming(a.port))  # noqa: F841
 
     app = web.Application(middlewares=[solo_ingress])
     app.add_routes(rutas(estado))

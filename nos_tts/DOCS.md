@@ -21,7 +21,7 @@ Wyoming text-to-speech server with the Galician voices of Proxecto Nós. The voi
    1. Open the [model page](https://huggingface.co/proxectonos/Nos_TTS-celtia-vits-graphemes) with your Hugging Face account and accept its conditions.
    2. Create a *Read* token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens).
    3. Paste the token in the page and click **Install** next to Celtia. The token is only used for that download and is not stored.
-4. Add the **Wyoming Protocol** integration with the add-on's host name (for example `local-nos-tts`, shown on the add-on page) and port `10200`. When voices are installed or deleted, the add-on reloads that integration by itself.
+4. Home Assistant discovers the add-on by itself (like Piper): in **Settings > Devices & services**, under **Discovered**, press **Add** on **Wyoming Protocol**. If it does not show up, add the **Wyoming Protocol** integration by hand with the add-on's host name (for example `local-nos-tts`, shown on the add-on page) and port `10200`. When voices are installed or deleted, the add-on reloads that integration by itself.
 
 ### The Voces Nós page
 
@@ -113,7 +113,7 @@ Servidor Wyoming de texto a voz coas voces galegas do Proxecto Nós. As voces fa
    1. Entra na [páxina do modelo](https://huggingface.co/proxectonos/Nos_TTS-celtia-vits-graphemes) coa túa conta de Hugging Face e acepta as condicións.
    2. Crea un token de tipo *Read* en [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens).
    3. Pega o token na páxina e preme **Instalar** en Celtia. O token só se usa para esa descarga e non se garda.
-4. Engade a integración **Wyoming Protocol** co host do complemento (por exemplo `local-nos-tts`, aparece na páxina do complemento) e o porto `10200`. Ao instalar ou borrar voces, o complemento recarga esa integración por si só.
+4. Home Assistant detecta o complemento só (coma Piper): en **Axustes > Dispositivos e servizos**, no apartado **Descubertos**, preme **Engadir** en **Wyoming Protocol**. Se non aparece, engade a integración **Wyoming Protocol** a man co host do complemento (por exemplo `local-nos-tts`, aparece na páxina do complemento) e o porto `10200`. Ao instalar ou borrar voces, o complemento recarga esa integración por si só.
 
 ### A páxina «Voces Nós»
 
@@ -205,7 +205,7 @@ Servidor Wyoming de texto a voz con las voces gallegas del Proxecto Nós. Las vo
    1. Entra en la [página del modelo](https://huggingface.co/proxectonos/Nos_TTS-celtia-vits-graphemes) con tu cuenta de Hugging Face y acepta las condiciones.
    2. Crea un token de tipo *Read* en [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens).
    3. Pega el token en la página y pulsa **Instalar** en Celtia. El token solo se usa para esa descarga y no se guarda.
-4. Añade la integración **Wyoming Protocol** con el host del complemento (por ejemplo `local-nos-tts`, aparece en la página del complemento) y el puerto `10200`. Al instalar o borrar voces, el complemento recarga esa integración por sí solo.
+4. Home Assistant detecta el complemento solo (como Piper): en **Ajustes > Dispositivos y servicios**, en el apartado **Descubiertos**, pulsa **Añadir** en **Wyoming Protocol**. Si no aparece, añade la integración **Wyoming Protocol** a mano con el host del complemento (por ejemplo `local-nos-tts`, aparece en la página del complemento) y el puerto `10200`. Al instalar o borrar voces, el complemento recarga esa integración por sí solo.
 
 ### La página «Voces Nós»
 

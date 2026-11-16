@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4
+
+- The add-on announces itself to the Supervisor as a Wyoming server (`discovery: wyoming`), like Piper. Home Assistant offers it under Settings > Devices & services > Discovered, so there is no need to type the host and port.
+
 ## 0.4.3
 
 - Pages from 0.4.1 or earlier still cached by the browser for Home Assistant's iframe now jump to the current page by themselves. The server spots them because they do not send the `X-Nos-Web` header.

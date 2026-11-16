@@ -1,5 +1,5 @@
 name: "Nós TTS"
-version: "0.4.3"
+version: "0.4.4"
 slug: nos_tts
 description: "Voces galegas Celtia e Brais (Proxecto Nós) · Galician TTS voices · Voces gallegas — Wyoming"
 url: "https://huggingface.co/proxectonos"
@@ -14,5 +14,9 @@ panel_icon: mdi:account-voice
 panel_title: "Voces Nós"
 # Para vaciar la caché de TTS de Home Assistant al cambiar voz por defecto, diccionario o ajustes.
 homeassistant_api: true
+# Al arrancar se anuncia al Supervisor como servidor Wyoming: Home Assistant lo ofrece en
+# Ajustes > Dispositivos y servicios > Descubiertos, igual que Piper.
+discovery:
+  - wyoming
 map:
   - share:rw
