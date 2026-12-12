@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.5
+
+Security hardening after a code review.
+
+- Models are opened with `torch.load(weights_only=True)` before Coqui loads them: a `.pth` with code or other objects is rejected instead of being executed. Keys in `config.json` that point to other files are cleared.
+- Text is limited to 2000 characters per utterance (Wyoming and the page), and the log records only its length.
+- Size limits: 1.5 GB per model and 1 MB per `config.json`, for uploads and Hugging Face downloads, counting the bytes actually received. At least 500 MB is always left free. Only one installation at a time.
+- Requests that change something must carry the page's `X-Nos-Web` header (CSRF protection).
+- Hugging Face URLs are encoded, and repository or file names with `..` are rejected.
+- Each upload uses its own temporary folder, a voice is replaced under the lock, leftover temporary folders are removed at start-up, and only the last 20 tasks are kept.
+- Removed the 0.4.3 trick that reloaded old cached pages.
+
 ## 0.4.4
 
 - The add-on announces itself to the Supervisor as a Wyoming server (`discovery: wyoming`), like Piper. Home Assistant offers it under Settings > Devices & services > Discovered, so there is no need to type the host and port.

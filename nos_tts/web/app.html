@@ -235,7 +235,9 @@ const I18N = {
       restringido: "Acceso restrinxido: acepta as condicións do modelo en Hugging Face coa túa conta e pon aquí un token de lectura desa conta",
       error_descarga: "Erro {status} ao descargar {archivo}", sin_espacio: "Non hai espazo abondo en /share",
       no_carga: "Gardada, pero o modelo non carga: {detalle}", repo_no_valido: "Repositorio ou nome non válido",
-      instalando_ya: "Xa se está a instalar {nombre}", nombre_no_valido: "Nome non válido",
+      instalando_ya: "Xa se está a instalar {nombre}", descarga_en_curso: "Hai outra instalación en curso; agarda a que remate",
+      texto_largo: "Texto demasiado longo (máximo {max} caracteres)", archivo_grande: "Arquivo demasiado grande: {archivo} (máximo {max} MB)",
+      modelo_inseguro: "O modelo contén código ou obxectos non permitidos e non se carga: {detalle}", nombre_no_valido: "Nome non válido",
       falta_nombre: "Falta o nome antes dos ficheiros", faltan_archivos: "Fan falta o modelo (.pth) e o seu config.json",
       voz_no_existe: "Non existe esa voz", voz_no_activa: "Esa voz non está activa", motor_no_valido: "Motor descoñecido", texto_vacio: "Escribe un texto",
       solo_ha: "Só accesible desde Home Assistant",
@@ -294,7 +296,9 @@ const I18N = {
       restringido: "Acceso restringido: acepta las condiciones del modelo en Hugging Face con tu cuenta y pon aquí un token de lectura de esa cuenta",
       error_descarga: "Error {status} al descargar {archivo}", sin_espacio: "No hay espacio suficiente en /share",
       no_carga: "Guardada, pero el modelo no carga: {detalle}", repo_no_valido: "Repositorio o nombre no válido",
-      instalando_ya: "Ya se está instalando {nombre}", nombre_no_valido: "Nombre no válido",
+      instalando_ya: "Ya se está instalando {nombre}", descarga_en_curso: "Hay otra instalación en curso; espera a que termine",
+      texto_largo: "Texto demasiado largo (máximo {max} caracteres)", archivo_grande: "Archivo demasiado grande: {archivo} (máximo {max} MB)",
+      modelo_inseguro: "El modelo contiene código u objetos no permitidos y no se carga: {detalle}", nombre_no_valido: "Nombre no válido",
       falta_nombre: "Falta el nombre antes de los archivos", faltan_archivos: "Hacen falta el modelo (.pth) y su config.json",
       voz_no_existe: "No existe esa voz", voz_no_activa: "Esa voz no está activa", motor_no_valido: "Motor desconocido", texto_vacio: "Escribe un texto",
       solo_ha: "Solo accesible desde Home Assistant",
@@ -353,7 +357,9 @@ const I18N = {
       restringido: "Gated model: accept its conditions on Hugging Face with your account and enter a read token from that account here",
       error_descarga: "Error {status} downloading {archivo}", sin_espacio: "Not enough space in /share",
       no_carga: "Saved, but the model does not load: {detalle}", repo_no_valido: "Invalid repository or name",
-      instalando_ya: "{nombre} is already being installed", nombre_no_valido: "Invalid name",
+      instalando_ya: "{nombre} is already being installed", descarga_en_curso: "Another installation is in progress; wait until it finishes",
+      texto_largo: "Text too long (maximum {max} characters)", archivo_grande: "File too large: {archivo} (maximum {max} MB)",
+      modelo_inseguro: "The model contains code or objects that are not allowed, so it is not loaded: {detalle}", nombre_no_valido: "Invalid name",
       falta_nombre: "The name must come before the files", faltan_archivos: "Both the model (.pth) and its config.json are needed",
       voz_no_existe: "That voice does not exist", voz_no_activa: "That voice is not active", motor_no_valido: "Unknown engine", texto_vacio: "Write some text",
       solo_ha: "Only reachable through Home Assistant",
@@ -393,7 +399,7 @@ const mb = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : (n / 1e6).toFixed(0)
 let estado = null, sondeo = null, audio = null;
 
 async function api(metodo, ruta, cuerpo, tipo = "application/json") {
-  // X-Nos-Web: así el servidor sabe que es la página actual (ver api_estado en server.py).
+  // X-Nos-Web: el servidor exige esta cabecera en todo lo que cambia algo (protección CSRF).
   const op = { method: metodo, headers: { "X-Nos-Web": "2" } };
   if (cuerpo !== undefined) {
     op.body = tipo === "application/json" ? JSON.stringify(cuerpo) : cuerpo;
@@ -604,6 +610,7 @@ $("#subir").addEventListener("click", () => {
   fd.append("modelo", pth);
   const x = new XMLHttpRequest();
   x.open("POST", "api/subir");
+  x.setRequestHeader("X-Nos-Web", "2");
   barra.hidden = false; $("#subir").disabled = true; m.className = "msg sub"; m.textContent = t("subiendo");
   x.upload.onprogress = (e) => {
     if (!e.lengthComputable) return;

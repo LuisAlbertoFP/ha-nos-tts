@@ -97,7 +97,11 @@ Abbreviations, dates and acronyms are not expanded: add them to `pronuncia.txt`.
 
 ### Security
 
-The page only answers through Home Assistant's ingress, so only signed-in users can reach it. The Hugging Face token is never stored.
+The page only answers through Home Assistant's ingress, so only signed-in users can reach it, and every request that changes something must carry the page's own header (protection against cross-site requests). The Hugging Face token is never stored.
+
+- **Models are checked before loading.** A `.pth` file is a Python pickle, which could run code when loaded. The add-on first opens it in safe mode (`weights_only`: tensors and basic types only); if it contains anything else, the voice is not loaded. Keys in `config.json` that point to other files (`speakers_file`, `d_vector_file`, `language_ids_file`) are cleared.
+- **Limits:** 2000 characters per utterance, 1.5 GB per model, 1 MB per `config.json`, one installation at a time, and at least 500 MB always left free in `/share`.
+- Only install voices from sources you trust: other add-ons with access to `/share` can also write to `/share/nos_tts`.
 
 ---
 
@@ -189,7 +193,11 @@ As abreviaturas, datas e siglas non se expanden: engádeas a `pronuncia.txt`.
 
 ### Seguranza
 
-A páxina só responde a través do ingress de Home Assistant, é dicir, só a usuarios con sesión iniciada. O token de Hugging Face non se garda en ningún sitio.
+A páxina só responde a través do ingress de Home Assistant, é dicir, só a usuarios con sesión iniciada, e toda petición que cambie algo debe levar a cabeceira propia da páxina (protección contra peticións desde outras webs). O token de Hugging Face non se garda en ningún sitio.
+
+- **Os modelos compróbanse antes de cargalos.** Un `.pth` é un pickle de Python, que podería executar código ao cargalo. O complemento ábreo primeiro en modo seguro (`weights_only`: só tensores e tipos básicos); se contén outra cousa, a voz non se carga. As claves de `config.json` que apuntan a outros ficheiros (`speakers_file`, `d_vector_file`, `language_ids_file`) baléiranse.
+- **Límites:** 2000 caracteres por locución, 1,5 GB por modelo, 1 MB por `config.json`, unha instalación de cada vez e sempre polo menos 500 MB libres en `/share`.
+- Instala voces só de fontes de confianza: outros complementos con acceso a `/share` tamén poden escribir en `/share/nos_tts`.
 
 ---
 
@@ -281,4 +289,8 @@ Las abreviaturas, fechas y siglas no se expanden: añádelas a `pronuncia.txt`.
 
 ### Seguridad
 
-La página solo responde a través del ingress de Home Assistant, es decir, solo a usuarios con sesión iniciada. El token de Hugging Face no se guarda en ningún sitio.
+La página solo responde a través del ingress de Home Assistant, es decir, solo a usuarios con sesión iniciada, y toda petición que cambie algo debe llevar la cabecera propia de la página (protección contra peticiones desde otras webs). El token de Hugging Face no se guarda en ningún sitio.
+
+- **Los modelos se comprueban antes de cargarlos.** Un `.pth` es un pickle de Python, que podría ejecutar código al cargarlo. El complemento lo abre primero en modo seguro (`weights_only`: solo tensores y tipos básicos); si contiene otra cosa, la voz no se carga. Las claves de `config.json` que apuntan a otros archivos (`speakers_file`, `d_vector_file`, `language_ids_file`) se vacían.
+- **Límites:** 2000 caracteres por locución, 1,5 GB por modelo, 1 MB por `config.json`, una instalación cada vez y siempre al menos 500 MB libres en `/share`.
+- Instala voces solo de fuentes de confianza: otros complementos con acceso a `/share` también pueden escribir en `/share/nos_tts`.

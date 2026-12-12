@@ -15,7 +15,9 @@ import os
 import re
 import shutil
 import socket
+import tempfile
 import time
+import urllib.parse
 import wave
 
 import numpy as np
@@ -29,8 +31,16 @@ from wyoming.info import Attribution, Describe, Info, TtsProgram, TtsVoice
 from wyoming.server import AsyncEventHandler, AsyncServer
 from wyoming.tts import Synthesize
 
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 _LOG = logging.getLogger("nos_tts")
+# Límites (seguridad): texto por locución, tamaño de archivos y espacio libre que se respeta.
+MAX_TEXTO = 2000
+MAX_MODELO = 1536 << 20      # .pth (Celtia ocupa ~1 GB)
+MAX_CONFIG = 1 << 20         # config.json
+MARGEN_LIBRE = 500 << 20     # no llenar /share: es la misma partición que la config de HA
+# Claves de config.json que hacen que Coqui cargue otros archivos (a veces con torch.load).
+# Una voz de grafemas de un solo locutor no las necesita: se vacían antes de cargar.
+CLAVES_RUTA = {"speakers_file", "d_vector_file", "language_ids_file"}
 SIN_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 # Idiomas que se declaran a Home Assistant: los de cada voz (`idioma` en su voz.json; "gl" si no
 # lo dice) y, salvo `idioma_ha = no` en ajustes.txt, también el idioma del sistema de HA. Motivo:
@@ -70,6 +80,10 @@ class Fallo(RuntimeError):
         "voz_no_activa": "That voice is not active",
         "motor_no_valido": "Unknown engine (use torch or onnx)",
         "texto_vacio": "Write some text",
+        "texto_largo": "Text too long (maximum {max} characters)",
+        "archivo_grande": "File too large: {archivo} (maximum {max} MB)",
+        "modelo_inseguro": "The model contains code or objects that are not allowed, so it is not loaded: {detalle}",
+        "descarga_en_curso": "Another installation is in progress; wait until it finishes",
         "solo_ha": "Only reachable through Home Assistant",
     }
 
@@ -226,12 +240,57 @@ def idioma_de(meta: dict, conocida: dict) -> str:
     return i or IDIOMA_VOZ_DEFECTO
 
 
+def comprobar_modelo(pth: str):
+    """Un .pth es un pickle: al cargarlo con torch.load normal puede ejecutar código. Antes de
+    pasárselo a Coqui se abre con weights_only=True (solo tensores y tipos básicos); si contiene
+    cualquier otra cosa, la voz no se carga. Con mmap no se lee el archivo entero a memoria."""
+    try:
+        try:
+            torch.load(pth, map_location="cpu", weights_only=True, mmap=True)
+        except RuntimeError as e:
+            if "mmap" not in str(e):
+                raise
+            torch.load(pth, map_location="cpu", weights_only=True)
+    except Exception as e:
+        raise Fallo("modelo_inseguro", detalle=str(e).splitlines()[0][:300]) from None
+    gc.collect()
+
+
+def limpiar_config(ruta: str):
+    """Vacía en config.json las claves que apuntan a otros archivos (CLAVES_RUTA)."""
+    with open(ruta, encoding="utf-8") as f:
+        cfg = json.load(f)
+    cambiadas = []
+
+    def recorrer(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in CLAVES_RUTA and v:
+                    x[k] = None
+                    cambiadas.append(k)
+                else:
+                    recorrer(v)
+        elif isinstance(x, list):
+            for v in x:
+                recorrer(v)
+
+    recorrer(cfg)
+    if cambiadas:
+        _LOG.warning("%s: se vacían %s (rutas a otros archivos)", ruta, ", ".join(sorted(set(cambiadas))))
+        with open(ruta, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+
 class Voz:
     def __init__(self, nombre: str, carpeta: str):
         self.nombre = nombre
         self.carpeta = carpeta
         self._sesion = None  # sesión ONNX (motor = onnx), se crea al primer uso
         pth, cfg = archivos_voz(carpeta)
+        if os.path.getsize(cfg) > MAX_CONFIG:
+            raise Fallo("archivo_grande", archivo="config.json", max=MAX_CONFIG >> 20)
+        limpiar_config(cfg)
+        comprobar_modelo(pth)
         self.pth = pth
         meta = leer_meta(carpeta)
         conocida = next((c for c in CATALOGO if c["nombre"] == nombre), {})
@@ -436,11 +495,13 @@ class Estado:
         if not nombre:
             raise Fallo("sin_voces")
         voz = self.voces[nombre]
+        if len(texto) > MAX_TEXTO:  # evita que un texto enorme deje la voz ocupada minutos
+            raise Fallo("texto_largo", max=MAX_TEXTO)
         texto = normalizar(self.dicc.aplicar(texto), voz.vocab)
         if voz.minusculas:
             texto = texto.lower()
         aj = self.ajustes.para(voz.nombre)
-        _LOG.info("Sintetizando con %s %s: %s", voz.nombre, aj, texto)
+        _LOG.info("Sintetizando con %s %s: %d caracteres", voz.nombre, aj, len(texto))
         loop = asyncio.get_running_loop()
         async with self.lock:
             m = voz.synth.tts_model
@@ -501,7 +562,32 @@ TEXTOS = {"pronuncia": "pronuncia.txt", "ajustes": "ajustes.txt"}
 async def solo_ingress(request, handler):
     if request.remote not in PERMITIDAS:
         raise http_fallo(web.HTTPForbidden, "solo_ha")
+    # Contra CSRF: lo que cambia algo exige la cabecera propia de la página. Un formulario o un
+    # enlace de otra web no puede ponerla sin una petición previa (preflight) que no se acepta.
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("X-Nos-Web") != "2":
+        raise http_fallo(web.HTTPForbidden, "solo_ha")
     return await handler(request)
+
+
+def limpiar_temporales(carpeta: str):
+    """Borra restos de subidas o descargas interrumpidas (carpetas .<nombre>.subida* / .descarga)."""
+    try:
+        for n in os.listdir(carpeta):
+            if n.startswith(".") and (".subida" in n or n.endswith(".descarga")):
+                shutil.rmtree(os.path.join(carpeta, n), ignore_errors=True)
+    except OSError:
+        pass
+
+
+def espacio_libre(carpeta: str) -> int:
+    return shutil.disk_usage(carpeta).free - MARGEN_LIBRE
+
+
+def nueva_tarea(estado, tarea: dict):
+    estado.tareas[tarea["id"]] = tarea
+    for viejo in sorted(estado.tareas, key=lambda k: estado.tareas[k]["inicio"])[:-20]:  # solo las 20 últimas
+        if estado.tareas[viejo]["estado"] != "en curso":
+            del estado.tareas[viejo]
 
 
 def tamano(carpeta):
@@ -531,19 +617,6 @@ def rutas(estado: Estado) -> web.RouteTableDef:
     @r.get("/api/estado")
     async def api_estado(request):
         voces = []
-        if "X-Nos-Web" not in request.headers:
-            # Página antigua (≤ 0.4.1) guardada en la caché del navegador para el iframe de HA: no
-            # tiene el cargador de 0.4.2, pero sí pide estos datos y pinta sin escapar el motor de
-            # las voces sin cargar. Esta fila falsa lleva una imagen rota cuyo onerror navega el
-            # iframe a app.html (URL nueva, sin caché). Las páginas actuales envían X-Nos-Web y no
-            # la reciben. Quitar cuando ya no queden copias viejas.
-            voces.append({
-                "nombre": "…", "descripcion": "", "repo": None, "tamano": 0, "cargada": False,
-                "error": None, "defecto": False, "onnx_listo": False,
-                "motor": "<img src=\"nos-recargar.png\" alt=\"\" style=\"display:none\" "
-                         "onerror=\"if(!window.__nosRecargar){window.__nosRecargar=1;"
-                         "location.replace('app.html?v=" + VERSION + "-'+Date.now()+location.hash)}\">",
-            })
         for n in estado.carpetas():
             carpeta = os.path.join(estado.carpeta, n)
             v = estado.voces.get(n)
@@ -570,13 +643,14 @@ def rutas(estado: Estado) -> web.RouteTableDef:
         d = await request.json()
         repo = (d.get("repo") or "").strip()
         nombre = sanear(d.get("nombre") or repo.split("/")[-1].replace("Nos_TTS-", "").split("-")[0])
-        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not nombre:
+        if (not re.fullmatch(r"[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*", repo) or ".." in repo
+                or len(repo) > 200 or not nombre):
             raise http_fallo(web.HTTPBadRequest, "repo_no_valido")
-        if any(t["nombre"] == nombre and t["estado"] == "en curso" for t in estado.tareas.values()):
-            raise http_fallo(web.HTTPConflict, "instalando_ya", nombre=nombre)
+        if any(t["estado"] == "en curso" for t in estado.tareas.values()):  # una instalación a la vez
+            raise http_fallo(web.HTTPConflict, "descarga_en_curso")
         tid = f"{nombre}-{int(time.time())}"
-        estado.tareas[tid] = {"id": tid, "nombre": nombre, "repo": repo, "estado": "en curso",
-                              "msg": {"c": "empezando"}, "hecho": 0, "total": 0, "inicio": time.time()}
+        nueva_tarea(estado, {"id": tid, "nombre": nombre, "repo": repo, "estado": "en curso",
+                             "msg": {"c": "empezando"}, "hecho": 0, "total": 0, "inicio": time.time()})
         token = (d.get("token") or "").strip() or None  # solo para esta descarga; no se guarda
         desc = d.get("descripcion") or next((c["descripcion"] for c in CATALOGO if c["repo"] == repo), None)
         asyncio.create_task(descargar(estado, estado.tareas[tid], repo, nombre, token, desc))
@@ -589,20 +663,29 @@ def rutas(estado: Estado) -> web.RouteTableDef:
         try:
             while (parte := await reader.next()) is not None:
                 if parte.name == "nombre":
+                    if tmp:  # un solo nombre por subida
+                        raise http_fallo(web.HTTPBadRequest, "nombre_no_valido")
                     nombre = sanear(await parte.text())
                     if not nombre:
                         raise http_fallo(web.HTTPBadRequest, "nombre_no_valido")
-                    tmp = os.path.join(estado.carpeta, f".{nombre}.subida")
-                    shutil.rmtree(tmp, ignore_errors=True)
-                    os.makedirs(tmp)
+                    # Carpeta temporal propia de esta petición: dos subidas a la vez no se pisan.
+                    tmp = tempfile.mkdtemp(prefix=f".{nombre}.subida-", dir=estado.carpeta)
                 elif parte.name == "descripcion":
                     desc = (await parte.text()).strip()[:80]
                 elif parte.name in ("modelo", "config"):
                     if not tmp:
                         raise http_fallo(web.HTTPBadRequest, "falta_nombre")
                     destino = f"{nombre}.pth" if parte.name == "modelo" else "config.json"
+                    limite = MAX_MODELO if parte.name == "modelo" else MAX_CONFIG
+                    escrito = 0
                     with open(os.path.join(tmp, destino), "wb") as f:
                         while chunk := await parte.read_chunk(1 << 20):
+                            escrito += len(chunk)
+                            if escrito > limite:
+                                raise http_fallo(web.HTTPRequestEntityTooLarge, "archivo_grande",
+                                                 archivo=destino, max=limite >> 20)
+                            if espacio_libre(estado.carpeta) < len(chunk):
+                                raise http_fallo(web.HTTPInsufficientStorage, "sin_espacio")
                             f.write(chunk)
                     recibidos.add(parte.name)
             if recibidos != {"modelo", "config"}:
@@ -610,8 +693,10 @@ def rutas(estado: Estado) -> web.RouteTableDef:
             with open(os.path.join(tmp, "voz.json"), "w", encoding="utf-8") as f:
                 json.dump({"descripcion": desc or nombre, "origen": "subida"}, f, ensure_ascii=False)
             final = os.path.join(estado.carpeta, nombre)
-            shutil.rmtree(final, ignore_errors=True)
-            os.rename(tmp, final)
+            async with estado.lock:
+                estado.descargar_de_memoria(nombre)
+                shutil.rmtree(final, ignore_errors=True)
+                os.rename(tmp, final)
             tmp = None
         finally:
             if tmp:
@@ -773,7 +858,8 @@ async def descargar(estado: Estado, tarea: dict, repo: str, nombre: str, token, 
                 if r.status != 200:
                     raise Fallo("repo_no_encontrado", repo=repo, status=r.status)
                 meta = await r.json()
-            archivos = [x["rfilename"] for x in meta.get("siblings", [])]
+            archivos = [x["rfilename"] for x in meta.get("siblings", [])
+                        if isinstance(x.get("rfilename"), str) and ".." not in x["rfilename"]]
             pths = [f for f in archivos if f.endswith(".pth")]
             cfgs = [f for f in archivos if f.endswith(".json") and "config" in f.lower()]
             if not pths or not cfgs:
@@ -781,26 +867,34 @@ async def descargar(estado: Estado, tarea: dict, repo: str, nombre: str, token, 
             pth = next((f for f in pths if os.path.basename(f) == f"{nombre}.pth"), pths[0])
             cfg = "config.json" if "config.json" in cfgs else cfgs[0]
             for remoto, local in ((cfg, "config.json"), (pth, f"{nombre}.pth")):
-                url = f"https://huggingface.co/{repo}/resolve/main/{remoto}"
+                url = (f"https://huggingface.co/{urllib.parse.quote(repo, safe='/')}/resolve/main/"
+                       f"{urllib.parse.quote(remoto, safe='/')}")
+                limite = MAX_MODELO if local.endswith(".pth") else MAX_CONFIG
                 async with s.get(url, headers=cab) as r:
                     if r.status in (401, 403):
                         raise Fallo("restringido")
                     if r.status != 200:
                         raise Fallo("error_descarga", status=r.status, archivo=remoto)
                     tarea.update(msg={"c": "descargando", "p": {"archivo": remoto}}, hecho=0, total=int(r.headers.get("Content-Length") or 0))
-                    if local.endswith(".pth") and tarea["total"] > shutil.disk_usage(estado.carpeta).free - (200 << 20):
+                    if tarea["total"] > limite:
+                        raise Fallo("archivo_grande", archivo=remoto, max=limite >> 20)
+                    if tarea["total"] > espacio_libre(estado.carpeta):
                         raise Fallo("sin_espacio")
                     with open(os.path.join(tmp, local), "wb") as f:
                         async for chunk in r.content.iter_chunked(1 << 20):
-                            f.write(chunk)
                             tarea["hecho"] += len(chunk)
+                            if tarea["hecho"] > limite:  # por si no hay Content-Length o miente
+                                raise Fallo("archivo_grande", archivo=remoto, max=limite >> 20)
+                            if espacio_libre(estado.carpeta) < len(chunk):
+                                raise Fallo("sin_espacio")
+                            f.write(chunk)
         with open(os.path.join(tmp, "voz.json"), "w", encoding="utf-8") as f:
             json.dump({"descripcion": desc or nombre, "repo": repo, "archivo": pth}, f, ensure_ascii=False)
         final = os.path.join(estado.carpeta, nombre)
         async with estado.lock:
             estado.descargar_de_memoria(nombre)
-        shutil.rmtree(final, ignore_errors=True)
-        os.rename(tmp, final)
+            shutil.rmtree(final, ignore_errors=True)
+            os.rename(tmp, final)
         tarea["msg"] = {"c": "cargando"}
         await estado.cargar(nombre)
         if nombre in estado.errores:
@@ -854,6 +948,7 @@ async def main() -> None:
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     torch.set_num_threads(4)
     os.makedirs(a.models, exist_ok=True)
+    limpiar_temporales(a.models)
 
     estado = Estado(a.models)
     await estado.cargar_todas()
