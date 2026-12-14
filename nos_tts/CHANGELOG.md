@@ -11,6 +11,7 @@ Security hardening after a code review.
 - Hugging Face URLs are encoded, and repository or file names with `..` are rejected.
 - Each upload uses its own temporary folder, a voice is replaced under the lock, leftover temporary folders are removed at start-up, and only the last 20 tasks are kept.
 - Removed the 0.4.3 trick that reloaded old cached pages.
+- Python dependencies are pinned to the versions 0.4.4 used, so a rebuild installs the same libraries.
 
 ## 0.4.4
 
